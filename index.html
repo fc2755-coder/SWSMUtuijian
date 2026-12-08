@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>研究员交易记录</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --line:#e6e8ec; --text:#1c2330; --muted:#7a8399;
+    --brand:#2b5fd9; --brand-weak:#eef3ff; --up:#d6362f; --down:#0e8a5f;
+    --radius:12px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 16px 60px}
+  header{background:var(--card);border-bottom:1px solid var(--line);margin-bottom:20px}
+  .hd{max-width:1080px;margin:0 auto;padding:14px 16px;display:flex;align-items:center;justify-content:space-between}
+  .hd .logo{font-weight:700;font-size:17px}
+  .hd .logo span{color:var(--brand)}
+  .userbox{display:flex;align-items:center;gap:10px;color:var(--muted)}
+  .userbox b{color:var(--text)}
+  .btn{border:none;border-radius:8px;padding:8px 16px;font-size:14px;cursor:pointer;background:var(--brand);color:#fff}
+  .btn:hover{opacity:.9}
+  .btn.ghost{background:var(--brand-weak);color:var(--brand)}
+  .btn.danger{background:#fdecec;color:var(--up)}
+  .btn.sm{padding:4px 10px;font-size:13px;border-radius:6px}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+  .tab{padding:8px 18px;border-radius:20px;background:var(--card);border:1px solid var(--line);cursor:pointer;color:var(--muted)}
+  .tab.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:16px}
+  h3{font-size:15px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .field input,.field select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:#fff;color:var(--text)}
+  .field input:focus,.field select:focus{outline:none;border-color:var(--brand)}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap;font-size:13px}
+  th{color:var(--muted);font-weight:500;font-size:12px;background:#fafbfc}
+  tr:last-child td{border-bottom:none}
+  tr.me td{background:#f6f9ff}
+  .up{color:var(--up)} .down{color:var(--down)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px}
+  .tag.open{background:#fff7e6;color:#b26a00}
+  .tag.closed{background:#eef3ff;color:var(--brand)}
+  .muted{color:var(--muted)}
+  .stats-row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .stat{flex:1;min-width:130px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .stat .k{font-size:12px;color:var(--muted)}
+  .stat .v{font-size:22px;font-weight:700;margin-top:4px}
+  .modal-mask{position:fixed;inset:0;background:rgba(20,25,40,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+  .modal{background:#fff;border-radius:14px;padding:24px;width:360px;max-width:92vw}
+  .modal h3{margin-bottom:16px}
+  .modal .field{margin-bottom:12px}
+  .err{color:var(--up);font-size:13px;margin-top:8px;min-height:18px}
+  .ok{color:var(--down);font-size:13px}
+  /* login */
+  .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+  .login-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:32px;width:400px;max-width:100%}
+  .login-card h2{font-size:20px;margin-bottom:6px}
+  .login-card .sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:16px}
+  .seg button{flex:1;border:none;padding:9px;background:#fff;cursor:pointer;color:var(--muted);font-size:14px}
+  .seg button.on{background:var(--brand);color:#fff}
+  .code-row{display:flex;gap:8px}
+  .code-row input{flex:1}
+  .code-row .btn{white-space:nowrap}
+  .wx-btn{width:100%;margin-top:14px;background:#07c160;color:#fff}
+  .note{font-size:12px;color:var(--muted);margin-top:14px;line-height:1.6}
+  .empty{text-align:center;color:var(--muted);padding:30px 0}
+  @media(max-width:640px){ .grid{grid-template-columns:1fr 1fr} .tbl-scroll{overflow-x:auto} }
+</style>
+</head>
+<body>
+
+<!-- 登录视图 -->
+<div id="loginView" class="login-wrap" style="display:none">
+  <div class="login-card">
+    <h2>研究员交易记录</h2>
+    <div class="sub">内部研究团队 · 买卖记录与胜率赔率统计</div>
+    <div class="seg">
+      <button id="segPhone" class="on" type="button">手机号登录</button>
+      <button id="segWechat" type="button">微信登录</button>
+    </div>
+    <div id="phonePane">
+      <div class="field" style="margin-bottom:12px">
+        <label>手机号</label>
+        <input id="phoneInput" type="tel" maxlength="11" placeholder="请输入 11 位手机号">
+      </div>
+      <div class="field code-row" style="margin-bottom:4px">
+        <input id="codeInput" type="text" inputmode="numeric" maxlength="6" placeholder="验证码">
+        <button id="sendBtn" class="btn ghost" type="button">获取验证码</button>
+      </div>
+      <div id="phoneErr" class="err"></div>
+      <button id="loginBtn" class="btn" style="width:100%" type="button">登录 / 注册</button>
+    </div>
+    <div id="wechatPane" style="display:none">
+      <button id="wxBtn" class="btn wx-btn" type="button">微信扫码 / 一键登录</button>
+    </div>
+    <div class="note">首次登录将自动注册。登录后即可录入买入记录并查看全组数据。</div>
+  </div>
+</div>
+
+<!-- 主应用 -->
+<div id="appView" style="display:none">
+  <header>
+    <div class="hd">
+      <div class="logo">研究员<span>交易记录</span></div>
+      <div class="userbox">
+        <span><b id="myName">-</b></span>
+        <button id="logoutBtn" class="btn ghost sm" type="button">退出</button>
+      </div>
+    </div>
+  </header>
+  <div class="wrap">
+    <div class="stats-row" id="globalStats"></div>
+    <div class="tabs">
+      <div class="tab on" data-tab="record">记一笔买入</div>
+      <div class="tab" data-tab="open">持仓中</div>
+      <div class="tab" data-tab="closed">已平仓记录</div>
+      <div class="tab" data-tab="rank">全组胜率榜</div>
+    </div>
+
+    <!-- 记一笔 -->
+    <div id="tab-record" class="card">
+      <h3>登记买入（开仓）</h3>
+      <div class="grid">
+        <div class="field"><label>股票代码 *</label><input id="fCode" placeholder="如 600519"></div>
+        <div class="field"><label>股票名称</label><input id="fName" placeholder="如 贵州茅台"></div>
+        <div class="field"><label>买入价格 *</label><input id="fPrice" type="number" step="0.01" min="0" placeholder="元"></div>
+        <div class="field"><label>数量（股）</label><input id="fQty" type="number" step="100" min="1" value="100"></div>
+        <div class="field"><label>买入日期 *</label><input id="fDate" type="date"></div>
+      </div>
+      <div class="field" style="margin-top:12px"><label>买入理由（可选）</label><input id="fNote" placeholder="一句话记录逻辑"></div>
+      <div style="margin-top:14px"><button id="buyBtn" class="btn" type="button">提交买入记录</button> <span id="buyMsg" class="err" style="display:inline-block"></span></div>
+    </div>
+
+    <!-- 持仓中 -->
+    <div id="tab-open" class="card">
+      <h3>持仓中 <span class="muted" id="openCount"></span></h3>
+      <div class="tbl-scroll"><table id="openTable">
+        <thead><tr><th>研究员</th><th>代码</th><th>名称</th><th>数量</th><th>买入日期</th><th>买入价</th><th>理由</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+
+    <!-- 已平仓 -->
+    <div id="tab-closed" class="card">
+      <h3>已平仓记录</h3>
+      <div class="field" style="max-width:220px;margin-bottom:12px">
+        <label>按研究员筛选</label>
+        <select id="filterOwner"><option value="">全部</option></select>
+      </div>
+      <div class="tbl-scroll"><table id="closedTable">
+        <thead><tr><th>研究员</th><th>代码</th><th>名称</th><th>数量</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>收益率</th><th>理由</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+
+    <!-- 排行榜 -->
+    <div id="tab-rank" class="card">
+      <h3>全组胜率榜（按已平仓记录统计）</h3>
+      <div class="tbl-scroll"><table id="rankTable">
+        <thead><tr><th>研究员</th><th>平仓笔数</th><th>胜率</th><th>平均盈利</th><th>平均亏损</th><th>盈亏比（赔率）</th><th>累计收益</th><th>持仓中</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+
+<!-- 卖出弹窗 -->
+<div id="sellModal" class="modal-mask" style="display:none">
+  <div class="modal">
+    <h3>登记卖出（平仓）· <span id="sellTitle"></span></h3>
+    <div class="field"><label>卖出价格 *</label><input id="sellPrice" type="number" step="0.01" min="0"></div>
+    <div class="field"><label>卖出日期 *</label><input id="sellDate" type="date"></div>
+    <div class="field"><label>卖出理由（可选）</label><input id="sellNote"></div>
+    <div id="sellErr" class="err"></div>
+    <div style="display:flex;gap:10px;margin-top:6px">
+      <button id="sellConfirm" class="btn" style="flex:1" type="button">确认平仓</button>
+      <button id="sellCancel" class="btn ghost" style="flex:1" type="button">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 昵称弹窗 -->
+<div id="nameModal" class="modal-mask" style="display:none">
+  <div class="modal">
+    <h3>设置你的研究昵称</h3>
+    <div class="field"><label>昵称（全组可见，用于统计归属）</label><input id="nameInput" maxlength="20" placeholder="如 陈丰源"></div>
+    <div id="nameErr" class="err"></div>
+    <button id="nameConfirm" class="btn" style="width:100%" type="button">保存并进入</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script>
+const publicConfig = {
+  endpoint: 'https://research-trade-log.app.workbuddy.host',
+  oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth',
+  publishableKey: 'wbpk_MEmrtJCXe3dT6fXCGbR1I7_2p2fbzZS7YxHsHblC8TVAoJ24tvQma08',
+}
+const cloud = WorkBuddyCloud.createWorkBuddyCloud({
+  endpoint: publicConfig.endpoint,
+  oauthRelayBaseUrl: publicConfig.oauthRelayBaseUrl,
+  publishableKey: publicConfig.publishableKey,
+})
+const db = () => cloud.database
+const $ = id => document.getElementById(id)
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+const pctFmt = v => (v >= 0 ? '+' : '') + Number(v).toFixed(2) + '%'
+const pctCls = v => v >= 0 ? 'up' : 'down'
+const todayStr = () => { const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0') }
+
+let me = null            // session.user
+let myUid = null
+let profiles = {}        // owner_id -> display_name
+let positions = []       // all rows
+let sellTarget = null
+
+/* ---------- 启动：先处理 OAuth 回调，再做登录门 ---------- */
+async function boot() {
+  const url = new URL(location.href)
+  if (!url.searchParams.has('code') && !url.searchParams.has('error')) {
+    return continueNormalStartup()
+  }
+  const provider = url.searchParams.get('provider')
+  if (provider !== 'workbuddy' && provider !== 'wechat') {
+    showLogin(); setLoginError('授权回调缺少有效的登录方式，请重新登录。')
+    return
+  }
+  const handleCallback = provider === 'workbuddy' ? cloud.auth.handleWorkBuddyCallback : cloud.auth.handleWechatWebCallback
+  if (typeof handleCallback !== 'function') {
+    showLogin(); setLoginError('暂时无法使用此方式登录，请联系应用管理员。')
+    return
+  }
+  const { data: session, error } = await handleCallback.call(cloud.auth)
+  if (error) { showLogin(); setLoginError(error.message); return }
+  if (session) {
+    for (const k of ['code','state','provider']) url.searchParams.delete(k)
+    history.replaceState(null, '', url.pathname + url.search + url.hash)
+    enterApp(session)
+  } else {
+    continueNormalStartup()
+  }
+}
+
+async function continueNormalStartup() {
+  const { data: session } = await cloud.auth.getSession()
+  if (session) enterApp(session)
+  else showLogin()
+}
+
+cloud.auth.onAuthStateChange((event, session) => {
+  if (event === 'SIGNED_OUT') showLogin()
+})
+
+function showLogin() { $('loginView').style.display='flex'; $('appView').style.display='none' }
+
+async function enterApp(session) {
+  me = session.user
+  myUid = session.user.id
+  $('loginView').style.display='none'
+  $('appView').style.display='block'
+  await loadProfile()
+  await loadAll()
+}
+
+/* ---------- 昵称 ---------- */
+async function loadProfile() {
+  const { data } = await db().from('profiles').select('*').eq('owner_id', myUid).maybeSingle()
+  if (data && data.display_name) { $('myName').textContent = data.display_name; return true }
+  return new Promise(resolve => {
+    $('nameModal').style.display='flex'
+    $('nameConfirm').onclick = async () => {
+      const name = $('nameInput').value.trim()
+      if (!name) { $('nameErr').textContent = '请填写昵称'; return }
+      const { error } = await db().from('profiles').insert({ display_name: name })
+      if (error) { $('nameErr').textContent = '保存失败：' + error.message; return }
+      $('nameModal').style.display='none'
+      $('myName').textContent = name
+      resolve()
+    }
+  })
+}
+
+/* ---------- 数据 ---------- */
+async function loadAll() {
+  const [pRes, posRes] = await Promise.all([
+    db().from('profiles').select('*'),
+    db().from('positions').select('*').order('created_at', { ascending: false }).limit(2000),
+  ])
+  profiles = {}
+  for (const p of (pRes.data || [])) profiles[p.owner_id] = p.display_name
+  positions = posRes.data || []
+  $('filterOwner').innerHTML = '<option value="">全部</option>' +
+    Object.entries(profiles).map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')
+  renderAll()
+}
+function nameOf(uid) { return profiles[uid] || '未命名研究员' }
+
+function renderAll() {
+  renderGlobalStats(); renderOpen(); renderClosed(); renderRank()
+}
+
+function closedRows() { return positions.filter(p => p.status === 'closed' && p.close_price) }
+function pnlPct(p) { return (Number(p.close_price) - Number(p.open_price)) / Number(p.open_price) * 100 }
+
+function renderGlobalStats() {
+  const closed = closedRows(), open = positions.filter(p => p.status === 'open')
+  const wins = closed.filter(p => pnlPct(p) > 0)
+  const losses = closed.filter(p => pnlPct(p) <= 0)
+  const wr = closed.length ? (wins.length / closed.length * 100) : null
+  const avgW = wins.length ? wins.reduce((s,p)=>s+pnlPct(p),0)/wins.length : null
+  const avgL = losses.length ? losses.reduce((s,p)=>s+pnlPct(p),0)/losses.length : null
+  const odds = (avgW && avgL) ? Math.abs(avgW/avgL) : null
+  const total = closed.reduce((s,p)=>s+pnlPct(p),0)
+  const box = (k,v,cls='') => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`
+  $('globalStats').innerHTML =
+    box('全组已平仓', closed.length + ' 笔') +
+    box('全组胜率', wr===null?'-':wr.toFixed(1)+'%', wr>=50?'up':(wr!==null?'down':'')) +
+    box('全组盈亏比（赔率）', odds===null?'-':odds.toFixed(2), odds&&odds>=1?'up':(odds!==null?'down':'')) +
+    box('累计收益（等权加总）', pctFmt(total), pctCls(total)) +
+    box('持仓中', open.length + ' 笔')
+}
+
+function renderOpen() {
+  const rows = positions.filter(p => p.status === 'open')
+  $('openCount').textContent = '（' + rows.length + ' 笔）'
+  const tb = $('openTable').querySelector('tbody')
+  tb.innerHTML = rows.length ? rows.map(p => {
+    const mine = p.owner_id === myUid
+    return `<tr class="${mine?'me':''}"><td>${esc(nameOf(p.owner_id))}</td><td>${esc(p.stock_code)}</td><td>${esc(p.stock_name||'')}</td><td>${esc(p.quantity)}</td><td>${esc(p.open_date)}</td><td>${esc(p.open_price)}</td><td class="muted">${esc(p.open_note||'')}</td><td>${mine?`<button class="btn sm" data-sell="${p.id}" type="button">卖出</button> <button class="btn sm danger" data-del="${p.id}" type="button">删除</button>`:'<span class="muted">-</span>'}</td></tr>`
+  }).join('') : '<tr><td colspan="8" class="empty">暂无持仓，去「记一笔买入」登记吧</td></tr>'
+}
+
+function renderClosed() {
+  const f = $('filterOwner').value
+  let rows = closedRows()
+  if (f) rows = rows.filter(p => p.owner_id === f)
+  const tb = $('closedTable').querySelector('tbody')
+  tb.innerHTML = rows.length ? rows.map(p => {
+    const r = pnlPct(p), mine = p.owner_id === myUid
+    return `<tr class="${mine?'me':''}"><td>${esc(nameOf(p.owner_id))}</td><td>${esc(p.stock_code)}</td><td>${esc(p.stock_name||'')}</td><td>${esc(p.quantity)}</td><td>${esc(p.open_date)}</td><td>${esc(p.open_price)}</td><td>${esc(p.close_date||'')}</td><td>${esc(p.close_price)}</td><td class="${pctCls(r)}"><b>${pctFmt(r)}</b></td><td class="muted">${esc(p.open_note||'')}${p.close_note?' → '+esc(p.close_note):''}</td><td>${mine?`<button class="btn sm danger" data-del="${p.id}" type="button">删除</button>`:'<span class="muted">-</span>'}</td></tr>`
+  }).join('') : '<tr><td colspan="11" class="empty">暂无已平仓记录</td></tr>'
+}
+
+function renderRank() {
+  const byOwner = {}
+  for (const p of positions) {
+    if (!byOwner[p.owner_id]) byOwner[p.owner_id] = { closed: [], open: 0 }
+    if (p.status === 'closed' && p.close_price) byOwner[p.owner_id].closed.push(p)
+    else if (p.status === 'open') byOwner[p.owner_id].open++
+  }
+  const list = Object.entries(byOwner).map(([uid, d]) => {
+    const wins = d.closed.filter(p => pnlPct(p) > 0)
+    const losses = d.closed.filter(p => pnlPct(p) <= 0)
+    const avgW = wins.length ? wins.reduce((s,p)=>s+pnlPct(p),0)/wins.length : null
+    const avgL = losses.length ? losses.reduce((s,p)=>s+pnlPct(p),0)/losses.length : null
+    return {
+      uid, name: nameOf(uid), n: d.closed.length, open: d.open,
+      wr: d.closed.length ? wins.length/d.closed.length*100 : null,
+      avgW, avgL,
+      odds: (avgW && avgL) ? Math.abs(avgW/avgL) : null,
+      total: d.closed.reduce((s,p)=>s+pnlPct(p),0),
+    }
+  }).sort((a,b) => (b.wr ?? -1) - (a.wr ?? -1))
+  const tb = $('rankTable').querySelector('tbody')
+  tb.innerHTML = list.length ? list.map((r,i) => `<tr class="${r.uid===myUid?'me':''}"><td>${i+1}. ${esc(r.name)}</td><td>${r.n}</td><td class="${r.wr===null?'':(r.wr>=50?'up':'down')}"><b>${r.wr===null?'-':r.wr.toFixed(1)+'%'}</b></td><td class="up">${r.avgW===null?'-':pctFmt(r.avgW)}</td><td class="down">${r.avgL===null?'-':pctFmt(r.avgL)}</td><td class="${r.odds===null?'':(r.odds>=1?'up':'down')}">${r.odds===null?'-':r.odds.toFixed(2)}</td><td class="${pctCls(r.total)}"><b>${pctFmt(r.total)}</b></td><td>${r.open}</td></tr>`).join('') : '<tr><td colspan="8" class="empty">暂无数据</td></tr>'
+}
+
+/* ---------- 买入 ---------- */
+$('buyBtn').onclick = async () => {
+  const code = $('fCode').value.trim(), price = parseFloat($('fPrice').value), date = $('fDate').value
+  const qty = parseInt($('fQty').value, 10) || 100
+  const msg = $('buyMsg')
+  if (!code) { msg.textContent = '请填写股票代码'; return }
+  if (!(price > 0)) { msg.textContent = '请填写有效的买入价格'; return }
+  if (!date) { msg.textContent = '请选择买入日期'; return }
+  $('buyBtn').disabled = true
+  const { error } = await db().from('positions').insert({
+    stock_code: code, stock_name: $('fName').value.trim() || null,
+    quantity: qty, open_date: date, open_price: price,
+    open_note: $('fNote').value.trim() || null, owner_name: $('myName').textContent,
+  })
+  $('buyBtn').disabled = false
+  if (error) { msg.textContent = '提交失败：' + error.message; return }
+  msg.textContent = ''; msg.className = 'ok'
+  msg.textContent = '✓ 已登记'
+  $('fCode').value=''; $('fName').value=''; $('fPrice').value=''; $('fNote').value=''
+  await loadAll()
+  setTimeout(() => { msg.textContent=''; msg.className='err' }, 2500)
+}
+
+/* ---------- 卖出 ---------- */
+document.addEventListener('click', async e => {
+  const sellBtn = e.target.closest('[data-sell]')
+  if (sellBtn) {
+    const p = positions.find(x => x.id == sellBtn.dataset.sell)
+    if (!p) return
+    sellTarget = p
+    $('sellTitle').textContent = p.stock_code + (p.stock_name ? ' ' + p.stock_name : '')
+    $('sellPrice').value = ''; $('sellNote').value = ''
+    $('sellDate').value = todayStr(); $('sellErr').textContent = ''
+    $('sellModal').style.display = 'flex'
+    return
+  }
+  const delBtn = e.target.closest('[data-del]')
+  if (delBtn) {
+    if (!confirm('确认删除这条记录？删除后不可恢复。')) return
+    const { data } = await db().from('positions').delete().eq('id', delBtn.dataset.del).select()
+    if (!Array.isArray(data) || data.length === 0) alert('删除失败：该记录可能不属于你')
+    await loadAll()
+  }
+})
+$('sellCancel').onclick = () => $('sellModal').style.display = 'none'
+$('sellConfirm').onclick = async () => {
+  const price = parseFloat($('sellPrice').value), date = $('sellDate').value
+  if (!(price > 0)) { $('sellErr').textContent = '请填写有效的卖出价格'; return }
+  if (!date) { $('sellErr').textContent = '请选择卖出日期'; return }
+  $('sellConfirm').disabled = true
+  const { data } = await db().from('positions').update({
+    status: 'closed', close_price: price, close_date: date, close_note: $('sellNote').value.trim() || null,
+  }).eq('id', sellTarget.id).select()
+  $('sellConfirm').disabled = false
+  if (!Array.isArray(data) || data.length === 0) { $('sellErr').textContent = '平仓失败：该记录可能不属于你'; return }
+  $('sellModal').style.display = 'none'
+  await loadAll()
+}
+
+/* ---------- Tab 切换 ---------- */
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'))
+  t.classList.add('on')
+  for (const id of ['record','open','closed','rank']) $('tab-'+id).style.display = 'none'
+  $('tab-'+t.dataset.tab).style.display = 'block'
+})
+for (const id of ['open','closed','rank']) $('tab-'+id).style.display = 'none'
+$('filterOwner').onchange = renderClosed
+
+/* ---------- 退出 ---------- */
+$('logoutBtn').onclick = () => cloud.auth.signOut()
+
+/* ---------- 登录：手机验证码 + 微信 ---------- */
+let pendingOtp = null, cdTimer = null
+function setLoginError(m) { $('phoneErr').textContent = m }
+$('segPhone').onclick = () => { $('segPhone').classList.add('on'); $('segWechat').classList.remove('on'); $('phonePane').style.display='block'; $('wechatPane').style.display='none' }
+$('segWechat').onclick = () => { $('segWechat').classList.add('on'); $('segPhone').classList.remove('on'); $('phonePane').style.display='none'; $('wechatPane').style.display='block' }
+$('phoneInput').oninput = () => setLoginError('')
+
+$('sendBtn').onclick = async () => {
+  const phone = $('phoneInput').value.trim()
+  if (!/^1\d{10}$/.test(phone)) { setLoginError('请输入正确的 11 位手机号'); return }
+  setLoginError('')
+  $('sendBtn').disabled = true
+  const sent = await cloud.auth.sendOtp({ phone })
+  if (sent.error) { $('sendBtn').disabled = false; setLoginError(sent.error.message); return }
+  pendingOtp = { phone, verificationId: sent.data.verificationId, isExistingUser: sent.data.isExistingUser }
+  let s = 60
+  $('sendBtn').textContent = s + 's 后重发'
+  cdTimer = setInterval(() => {
+    s--; if (s <= 0) { clearInterval(cdTimer); $('sendBtn').disabled = false; $('sendBtn').textContent = '获取验证码' }
+    else $('sendBtn').textContent = s + 's 后重发'
+  }, 1000)
+}
+
+$('loginBtn').onclick = async () => {
+  const code = $('codeInput').value.trim()
+  const pending = pendingOtp
+  const phone = $('phoneInput').value.trim()
+  if (!pending || pending.phone !== phone) { setLoginError('请先为当前手机号获取验证码'); return }
+  if (!code) { setLoginError('请输入验证码'); return }
+  setLoginError('')
+  $('loginBtn').disabled = true
+  const completed = await cloud.auth.verifyOtp({
+    phone: pending.phone, verificationId: pending.verificationId,
+    isExistingUser: pending.isExistingUser, token: code,
+  })
+  $('loginBtn').disabled = false
+  if (completed.error) { setLoginError(completed.error.message); return }
+  pendingOtp = null
+  enterApp({ user: completed.data.user })
+}
+
+$('wxBtn').onclick = async () => {
+  $('wxBtn').disabled = true
+  const back = new URL(location.href); back.pathname = '/'
+  for (const k of ['code','state','provider']) back.searchParams.delete(k)
+  const { data, error } = await cloud.auth.signInWithOAuth({ provider: 'wechat', redirectTo: back.toString() })
+  $('wxBtn').disabled = false
+  if (error) { setLoginError(error.message); return }
+  location.assign(data.url)
+}
+
+$('fDate').value = todayStr()
+boot()
+</script>
+</body>
+</html>
