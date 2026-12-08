@@ -119,6 +119,7 @@
       <div class="tab" data-tab="open">持仓中</div>
       <div class="tab" data-tab="closed">已平仓记录</div>
       <div class="tab" data-tab="rank">全组胜率榜</div>
+      <div class="tab" data-tab="admin" id="adminTab" style="display:none">管理员中心</div>
     </div>
 
     <!-- 记一笔 -->
@@ -127,7 +128,7 @@
       <div class="grid">
         <div class="field"><label>股票代码 *</label><input id="fCode" placeholder="如 600519"></div>
         <div class="field"><label>股票名称</label><input id="fName" placeholder="如 贵州茅台"></div>
-        <div class="field"><label>买入价格 *</label><input id="fPrice" type="number" step="0.01" min="0" placeholder="元"></div>
+        <div class="field"><label>买入价格 * <span id="quoteHint" class="muted" style="font-weight:400"></span></label><input id="fPrice" type="number" step="0.01" min="0" placeholder="输入代码后自动带出实时价"></div>
         <div class="field"><label>数量（股）</label><input id="fQty" type="number" step="100" min="1" value="100"></div>
         <div class="field"><label>买入日期 *</label><input id="fDate" type="date"></div>
       </div>
@@ -165,6 +166,24 @@
         <tbody></tbody>
       </table></div>
     </div>
+
+    <!-- 管理员中心 -->
+    <div id="tab-admin" style="display:none">
+      <div class="card">
+        <h3>组员管理 <button id="exportBtn" class="btn ghost sm" style="float:right" type="button">导出全组记录 CSV</button></h3>
+        <div class="tbl-scroll"><table id="memberTable">
+          <thead><tr><th>研究员</th><th>首次登录</th><th>最近登录</th><th>登录次数</th><th>平仓笔数</th><th>持仓中</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+      <div class="card">
+        <h3>全部记录管理（管理员可删除任意记录）</h3>
+        <div class="tbl-scroll"><table id="adminTable">
+          <thead><tr><th>研究员</th><th>代码</th><th>名称</th><th>状态</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>收益率</th><th>操作</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -172,7 +191,12 @@
 <div id="sellModal" class="modal-mask" style="display:none">
   <div class="modal">
     <h3>登记卖出（平仓）· <span id="sellTitle"></span></h3>
-    <div class="field"><label>卖出价格 *</label><input id="sellPrice" type="number" step="0.01" min="0"></div>
+    <div class="field"><label>卖出价格 *</label>
+      <div class="code-row">
+        <input id="sellPrice" type="number" step="0.01" min="0">
+        <button id="sellQuoteBtn" class="btn ghost sm" type="button">取实时价</button>
+      </div>
+    </div>
     <div class="field"><label>卖出日期 *</label><input id="sellDate" type="date"></div>
     <div class="field"><label>卖出理由（可选）</label><input id="sellNote"></div>
     <div id="sellErr" class="err"></div>
@@ -214,7 +238,9 @@ const todayStr = () => { const d = new Date(); return d.getFullYear()+'-'+String
 
 let me = null            // session.user
 let myUid = null
+let isAdmin = false
 let profiles = {}        // owner_id -> display_name
+let profilesArr = []     // profiles rows (含登录信息)
 let positions = []       // all rows
 let sellTarget = null
 
@@ -262,24 +288,39 @@ async function enterApp(session) {
   myUid = session.user.id
   $('loginView').style.display='none'
   $('appView').style.display='block'
-  await loadProfile()
+  const prof = await loadProfile()
   await loadAll()
+  touchLogin(prof)
+  checkAdmin()
+}
+
+async function touchLogin(profile) {
+  if (!profile || !profile.display_name) return
+  const nowIso = new Date().toISOString()
+  await db().from('profiles').update({ last_login_at: nowIso, login_count: (profile.login_count || 0) + 1 }).eq('owner_id', myUid)
+}
+
+async function checkAdmin() {
+  const { data } = await db().from('admins').select('owner_id').eq('owner_id', myUid).maybeSingle()
+  isAdmin = !!data
+  $('adminTab').style.display = isAdmin ? 'block' : 'none'
 }
 
 /* ---------- 昵称 ---------- */
 async function loadProfile() {
   const { data } = await db().from('profiles').select('*').eq('owner_id', myUid).maybeSingle()
-  if (data && data.display_name) { $('myName').textContent = data.display_name; return true }
+  if (data && data.display_name) { $('myName').textContent = data.display_name; return data }
   return new Promise(resolve => {
     $('nameModal').style.display='flex'
     $('nameConfirm').onclick = async () => {
       const name = $('nameInput').value.trim()
       if (!name) { $('nameErr').textContent = '请填写昵称'; return }
-      const { error } = await db().from('profiles').insert({ display_name: name })
+      const nowIso = new Date().toISOString()
+      const { error } = await db().from('profiles').insert({ display_name: name, last_login_at: nowIso, login_count: 1 })
       if (error) { $('nameErr').textContent = '保存失败：' + error.message; return }
       $('nameModal').style.display='none'
       $('myName').textContent = name
-      resolve()
+      resolve({ display_name: name, login_count: 1 })
     }
   })
 }
@@ -291,7 +332,8 @@ async function loadAll() {
     db().from('positions').select('*').order('created_at', { ascending: false }).limit(2000),
   ])
   profiles = {}
-  for (const p of (pRes.data || [])) profiles[p.owner_id] = p.display_name
+  profilesArr = pRes.data || []
+  for (const p of profilesArr) profiles[p.owner_id] = p.display_name
   positions = posRes.data || []
   $('filterOwner').innerHTML = '<option value="">全部</option>' +
     Object.entries(profiles).map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')
@@ -300,7 +342,38 @@ async function loadAll() {
 function nameOf(uid) { return profiles[uid] || '未命名研究员' }
 
 function renderAll() {
-  renderGlobalStats(); renderOpen(); renderClosed(); renderRank()
+  renderGlobalStats(); renderOpen(); renderClosed(); renderRank(); renderAdmin()
+}
+
+function fmtTs(ts) {
+  if (!ts) return '-'
+  const d = new Date(ts)
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')
+    +' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')
+}
+
+function memberStats(uid) {
+  const s = { closed: 0, open: 0 }
+  for (const p of positions) {
+    if (p.owner_id !== uid) continue
+    if (p.status === 'closed' && p.close_price) s.closed++
+    else if (p.status === 'open') s.open++
+  }
+  return s
+}
+
+function renderAdmin() {
+  const rows = profilesArr.slice().sort((a, b) => (b.last_login_at || '').localeCompare(a.last_login_at || ''))
+  const mb = $('memberTable').querySelector('tbody')
+  mb.innerHTML = rows.length ? rows.map(pr => {
+    const s = memberStats(pr.owner_id)
+    return `<tr class="${pr.owner_id===myUid?'me':''}"><td>${esc(pr.display_name)}</td><td class="muted">${fmtTs(pr.created_at)}</td><td class="muted">${pr.last_login_at?fmtTs(pr.last_login_at):'-'}</td><td>${pr.login_count||0}</td><td>${s.closed}</td><td>${s.open}</td></tr>`
+  }).join('') : '<tr><td colspan="6" class="empty">暂无组员</td></tr>'
+  const tb = $('adminTable').querySelector('tbody')
+  tb.innerHTML = positions.length ? positions.map(p => {
+    const r = (p.status === 'closed' && p.close_price) ? pnlPct(p) : null
+    return `<tr><td>${esc(nameOf(p.owner_id))}</td><td>${esc(p.stock_code)}</td><td>${esc(p.stock_name||'')}</td><td><span class="tag ${p.status}">${p.status==='open'?'持仓中':'已平仓'}</span></td><td>${esc(p.open_date)}</td><td>${esc(p.open_price)}</td><td>${esc(p.close_date||'-')}</td><td>${esc(p.close_price ?? '-')}</td><td class="${r===null?'muted':pctCls(r)}">${r===null?'-':pctFmt(r)}</td><td><button class="btn sm danger" data-del="${p.id}" type="button">删除</button></td></tr>`
+  }).join('') : '<tr><td colspan="10" class="empty">暂无记录</td></tr>'
 }
 
 function closedRows() { return positions.filter(p => p.status === 'closed' && p.close_price) }
@@ -377,6 +450,7 @@ $('buyBtn').onclick = async () => {
   if (!code) { msg.textContent = '请填写股票代码'; return }
   if (!(price > 0)) { msg.textContent = '请填写有效的买入价格'; return }
   if (!date) { msg.textContent = '请选择买入日期'; return }
+  if (price * qty > 1e8) { msg.textContent = '单笔买入金额（价格×数量）上限为 1 亿元'; return }
   $('buyBtn').disabled = true
   const { error } = await db().from('positions').insert({
     stock_code: code, stock_name: $('fName').value.trim() || null,
@@ -428,14 +502,88 @@ $('sellConfirm').onclick = async () => {
   await loadAll()
 }
 
+/* ---------- 实时行情（腾讯公开行情接口，script 注入跨域读取） ---------- */
+function guessMarket(code) {
+  if (/^(6|5|9)/.test(code)) return 'sh'
+  if (/^(0|1|2|3)/.test(code)) return 'sz'
+  if (/^(4|8)/.test(code)) return 'bj'
+  return null
+}
+function fetchQuote(code) {
+  return new Promise((resolve, reject) => {
+    const mkt = guessMarket(code)
+    if (!mkt) return reject(new Error('无法识别交易所前缀'))
+    const varName = 'v_' + mkt + code
+    const s = document.createElement('script')
+    s.src = 'https://qt.gtimg.cn/q=' + mkt + code
+    s.charset = 'GBK'
+    const timer = setTimeout(() => { cleanup(); reject(new Error('行情获取超时')) }, 6000)
+    function cleanup() {
+      clearTimeout(timer); s.remove()
+      try { delete window[varName] } catch (e) { window[varName] = undefined }
+    }
+    s.onload = () => {
+      const raw = window[varName]
+      cleanup()
+      if (!raw) return reject(new Error('未查到该代码行情，请确认代码'))
+      const f = String(raw).split('~')
+      const price = parseFloat(f[3])
+      if (!(price > 0)) return reject(new Error('暂无有效行情价格'))
+      resolve({ name: f[1], price })
+    }
+    s.onerror = () => { cleanup(); reject(new Error('行情服务连接失败')) }
+    document.head.appendChild(s)
+  })
+}
+async function fillBuyQuote() {
+  const code = $('fCode').value.trim()
+  if (!/^\d{6}$/.test(code)) return
+  $('quoteHint').textContent = '· 获取行情中…'
+  try {
+    const q = await fetchQuote(code)
+    $('fName').value = q.name
+    $('fPrice').value = q.price
+    $('quoteHint').textContent = '· 已按实时价 ' + q.price + ' 带出'
+  } catch (err) {
+    $('quoteHint').textContent = '· ' + err.message + '，可手动填价'
+  }
+}
+$('fCode').addEventListener('blur', fillBuyQuote)
+$('sellQuoteBtn').onclick = async () => {
+  if (!sellTarget) return
+  $('sellQuoteBtn').disabled = true
+  try {
+    const q = await fetchQuote(sellTarget.stock_code)
+    $('sellPrice').value = q.price
+  } catch (e) { $('sellErr').textContent = e.message }
+  $('sellQuoteBtn').disabled = false
+}
+
+/* ---------- 管理员：导出 CSV ---------- */
+$('exportBtn').onclick = () => {
+  const head = '研究员,代码,名称,数量,状态,买入日,买入价,卖出日,卖出价,收益率%,买入理由'
+  const lines = positions.map(p => {
+    const r = (p.status === 'closed' && p.close_price) ? pnlPct(p).toFixed(2) : ''
+    return [nameOf(p.owner_id), p.stock_code, p.stock_name || '', p.quantity, p.status === 'open' ? '持仓中' : '已平仓',
+      p.open_date, p.open_price, p.close_date || '', p.close_price ?? '', r, p.open_note || '']
+      .map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')
+  })
+  const blob = new Blob(['\ufeff' + head + '\n' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = '交易记录_' + todayStr() + '.csv'
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 /* ---------- Tab 切换 ---------- */
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'))
   t.classList.add('on')
-  for (const id of ['record','open','closed','rank']) $('tab-'+id).style.display = 'none'
+  for (const id of ['record','open','closed','rank','admin']) $('tab-'+id).style.display = 'none'
   $('tab-'+t.dataset.tab).style.display = 'block'
 })
-for (const id of ['open','closed','rank']) $('tab-'+id).style.display = 'none'
+for (const id of ['open','closed','rank','admin']) $('tab-'+id).style.display = 'none'
 $('filterOwner').onchange = renderClosed
 
 /* ---------- 退出 ---------- */
